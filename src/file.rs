@@ -1,4 +1,5 @@
 use crate::error::Result;
+use base64::Engine;
 use std::{
     fs::{File, OpenOptions},
     io::{BufRead, BufReader, BufWriter, Read, Write},
@@ -15,6 +16,16 @@ byond_fn!(fn file_exists(path) {
 byond_fn!(fn file_write(data, path) {
     write(data, path).err()
 });
+
+// SS220 EDIT START
+byond_fn!(fn file_write_b64(data, path, ...rest) {
+    let mut should_decode_b64 = false;
+    if rest.first().map(|x| &**x) == Some("true") {
+        should_decode_b64 = true;
+    }
+    write_b64(data, path, should_decode_b64).err()
+});
+// SS220 EDIT END
 
 byond_fn!(fn file_append(data, path) {
     append(data, path).err()
@@ -64,6 +75,35 @@ fn write(data: &str, path: &str) -> Result<usize> {
     std::fs::rename(&tmp_path, path)?;
     Ok(data.len())
 }
+
+// SS220 EDIT START
+fn write_b64(data: &str, path: &str, base64decode: bool) -> Result<usize> {
+    let path: &std::path::Path = path.as_ref();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+
+    let decoded;
+    let bytes = if base64decode {
+        decoded = base64::prelude::BASE64_STANDARD
+            .decode(data)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+        decoded.as_slice()
+    } else {
+        data.as_bytes()
+    };
+
+    // basically, this is just like, in case the filesystem has an issue, we won't nuke the original file if there is one
+    // write to tmp file first - then rename it to original filename if everything succeeds
+    let tmp_path = path.with_extension("tmp");
+    let mut file = File::create(&tmp_path)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+
+    std::fs::rename(&tmp_path, path)?;
+    Ok(bytes.len())
+}
+// SS220 EDIT END
 
 fn append(data: &str, path: &str) -> Result<usize> {
     let path: &std::path::Path = path.as_ref();
