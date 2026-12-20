@@ -9,16 +9,14 @@ use ureq::OrAnyStatus; // SS220 EDIT - for or_any_status()
 // ----------------------------------------------------------------------------
 // Interface
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 struct RequestOptions {
     #[serde(default)]
     output_filename: Option<String>,
     #[serde(default)]
     body_filename: Option<String>,
-    /* SS220 EDIT START - Remove unused timeout_seconds field
     #[serde(default)]
     timeout_seconds: Option<u64>,
-    SS220 EDIT END*/
 }
 
 #[derive(Serialize)]
@@ -103,7 +101,7 @@ fn construct_request(
     headers: &str,
     options: &str,
 ) -> Result<RequestPrep> {
-    // SS220 EDIT START - Use thread-local HTTP_CLIENT and set 30s timeout
+    // SS220 EDIT START - Use thread-local HTTP_CLIENT and default to a 30s timeout
     HTTP_CLIENT.with(|cell| {
         let borrow = cell.borrow_mut();
         match &*borrow {
@@ -116,8 +114,7 @@ fn construct_request(
                     "head" => client.head(url),
                     _ => client.get(url),
                 }
-                .set("User-Agent", &format!("{PKG_NAME}/{VERSION}"))
-                .timeout(Duration::from_secs(30));
+                .set("User-Agent", &format!("{PKG_NAME}/{VERSION}"));
 
                 let mut final_body = body.as_bytes().to_vec();
 
@@ -128,18 +125,19 @@ fn construct_request(
                     }
                 }
 
-                let mut output_filename = None;
-                if !options.is_empty() {
-                    let options: RequestOptions = serde_json::from_str(options)?;
-                    output_filename = options.output_filename;
-                    if let Some(fname) = options.body_filename {
-                        final_body = std::fs::read(fname)?;
-                    }
+                let options = if options.is_empty() {
+                    RequestOptions::default()
+                } else {
+                    serde_json::from_str::<Option<RequestOptions>>(options)?.unwrap_or_default()
+                };
+                req = req.timeout(Duration::from_secs(options.timeout_seconds.unwrap_or(30)));
+                if let Some(fname) = options.body_filename {
+                    final_body = std::fs::read(fname)?;
                 }
 
                 Ok(RequestPrep {
                     req,
-                    output_filename,
+                    output_filename: options.output_filename,
                     body: final_body,
                 })
             }

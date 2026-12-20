@@ -190,7 +190,7 @@ pathfinder = ["num-integer", "pathfinding", "serde", "serde_json"]
 poissonnoise = ["fast_poisson", "kiddo"]
 redis_pubsub = ["flume", "redis", "serde", "serde_json"]
 redis_reliablequeue = ["flume", "redis", "serde", "serde_json"]
-unzip = ["zip", "jobs"]
+unzip = ["zip", "jobs", "http"]
 worleynoise = ["rand", "rayon"]
 
 # Use the native tls stack for the mysql db
