@@ -30,7 +30,16 @@ else
         fi
     fi
 
-    unzip byond.zip
+    if command -v unzip >/dev/null 2>&1; then
+        unzip byond.zip
+    elif [ -x "/c/Windows/System32/tar.exe" ]; then
+        /c/Windows/System32/tar.exe -xf byond.zip
+    elif [ -x "/mnt/c/Windows/System32/tar.exe" ]; then
+        /mnt/c/Windows/System32/tar.exe -xf byond.zip
+    else
+        echo "Neither unzip nor Windows tar.exe found"
+        exit 1
+    fi
     rm byond.zip
 
     if [ "$IS_WINDOWS" -eq 0 ]; then
