@@ -44,6 +44,26 @@ fn url() {
 #[cfg(feature = "iconforge")]
 pub mod iconforge;
 
+// SS220 EDIT START - Regexp, http and transliteration
+#[cfg(feature = "transliteration")]
+#[test]
+fn transliteration() {
+    run_dm_tests("transliteration", false);
+}
+
+#[cfg(feature = "regexp")]
+#[test]
+fn regexp() {
+    run_dm_tests("regexp", false);
+}
+
+#[cfg(feature = "http")]
+#[test]
+fn http() {
+    run_dm_tests("http", false);
+}
+// SS220 EDIT END
+
 /**
  * Find a valid BYOND bin path on the system.
  */

@@ -1,14 +1,15 @@
 use crate::{error::Result, jobs};
-use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
+use std::cell::RefCell; // ss220 EDIT - Import RefCell for thread-local HTTP_CLIENT
 use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
 use std::time::Duration;
+use ureq::OrAnyStatus; // SS220 EDIT - for or_any_status()
 
 // ----------------------------------------------------------------------------
 // Interface
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 struct RequestOptions {
     #[serde(default)]
     output_filename: Option<String>,
@@ -78,7 +79,11 @@ byond_fn!(fn http_check_request(id) {
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const PKG_NAME: &str = env!("CARGO_PKG_NAME");
 
-pub static HTTP_CLIENT: Lazy<ureq::Agent> = Lazy::new(ureq::agent);
+// SS220 EDIT START - Make HTTP_CLIENT thread-local for safe cleanup
+thread_local! {
+    pub static HTTP_CLIENT: RefCell<Option<ureq::Agent>> = RefCell::new(Some(ureq::agent()));
+}
+// SS220 EDIT END
 
 // ----------------------------------------------------------------------------
 // Request construction and execution
@@ -96,47 +101,65 @@ fn construct_request(
     headers: &str,
     options: &str,
 ) -> Result<RequestPrep> {
-    let mut req = match method {
-        "post" => HTTP_CLIENT.post(url),
-        "put" => HTTP_CLIENT.put(url),
-        "patch" => HTTP_CLIENT.patch(url),
-        "delete" => HTTP_CLIENT.delete(url),
-        "head" => HTTP_CLIENT.head(url),
-        _ => HTTP_CLIENT.get(url),
-    }
-    .set("User-Agent", &format!("{PKG_NAME}/{VERSION}"));
+    // SS220 EDIT START - Use thread-local HTTP_CLIENT and default to a 30s timeout
+    HTTP_CLIENT.with(|cell| {
+        let borrow = cell.borrow_mut();
+        match &*borrow {
+            Some(client) => {
+                let mut req = match method {
+                    "post" => client.post(url),
+                    "put" => client.put(url),
+                    "patch" => client.patch(url),
+                    "delete" => client.delete(url),
+                    "head" => client.head(url),
+                    _ => client.get(url),
+                }
+                .set("User-Agent", &format!("{PKG_NAME}/{VERSION}"));
 
-    let mut final_body = body.as_bytes().to_vec();
+                let mut final_body = body.as_bytes().to_vec();
 
-    if !headers.is_empty() {
-        let headers: BTreeMap<&str, &str> = serde_json::from_str(headers)?;
-        for (key, value) in headers {
-            req = req.set(key, value);
+                if !headers.is_empty() {
+                    let headers: BTreeMap<&str, &str> = serde_json::from_str(headers)?;
+                    for (key, value) in headers {
+                        req = req.set(key, value);
+                    }
+                }
+
+                let options = if options.is_empty() {
+                    RequestOptions::default()
+                } else {
+                    serde_json::from_str::<Option<RequestOptions>>(options)?.unwrap_or_default()
+                };
+                req = req.timeout(Duration::from_secs(options.timeout_seconds.unwrap_or(30)));
+                if let Some(fname) = options.body_filename {
+                    final_body = std::fs::read(fname)?;
+                }
+
+                Ok(RequestPrep {
+                    req,
+                    output_filename: options.output_filename,
+                    body: final_body,
+                })
+            }
+
+            // If we got here we royally fucked up
+            None => {
+                let client = ureq::agent();
+                let req = client.get("");
+                let output_filename = None;
+                Ok(RequestPrep {
+                    req,
+                    output_filename,
+                    body: Vec::new(),
+                })
+            }
         }
-    }
-
-    let mut output_filename = None;
-    if !options.is_empty() {
-        let options: RequestOptions = serde_json::from_str(options)?;
-        output_filename = options.output_filename;
-        if let Some(fname) = options.body_filename {
-            final_body = std::fs::read(fname)?;
-        }
-
-        if let Some(timeout_seconds) = options.timeout_seconds {
-            req = req.timeout(Duration::from_secs(timeout_seconds));
-        }
-    }
-
-    Ok(RequestPrep {
-        req,
-        output_filename,
-        body: final_body,
+        // SS220 EDIT END
     })
 }
 
 fn submit_request(prep: RequestPrep) -> Result<String> {
-    let response = prep.req.send_bytes(&prep.body).map_err(Box::new)?;
+    let response = prep.req.send_bytes(&prep.body).or_any_status()?; // SS220 EDIT - replacing map_err() with or_any_status()
 
     let body;
     let mut resp = Response {
@@ -164,3 +187,19 @@ fn submit_request(prep: RequestPrep) -> Result<String> {
 
     Ok(serde_json::to_string(&resp)?)
 }
+
+// SS220 EDIT START - Add start_http_client and shutdown_http_client functions
+byond_fn!(
+    fn start_http_client() {
+        HTTP_CLIENT.with(|cell| cell.replace(Some(ureq::agent())));
+        Some("")
+    }
+);
+
+byond_fn!(
+    fn shutdown_http_client() {
+        HTTP_CLIENT.with(|cell| cell.replace(None));
+        Some("")
+    }
+);
+// SS220 EDIT END

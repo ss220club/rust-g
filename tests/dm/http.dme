@@ -1,0 +1,33 @@
+#include "common.dm"
+
+#define STATUS200URL "https://ab-as-httpstatus-app1.azurewebsites.net/200"
+#define STATUS400URL "https://ab-as-httpstatus-app1.azurewebsites.net/400"
+
+/proc/execute_request(url)
+    var/id = rustg_http_request_async(RUSTG_HTTP_METHOD_GET, url, "", list(), null)
+
+    var/r
+    do
+        r = rustg_http_check_request(id)
+        // sleep(1)
+    while(r == RUSTG_JOB_NO_RESULTS_YET)
+
+    ASSERT(r != RUSTG_JOB_ERROR)
+
+    var/list/L = json_decode(r)
+    return L
+
+/test/proc/test_200()
+    var/list/L = execute_request(STATUS200URL)
+    ASSERT(L["status_code"] == 200)
+
+/test/proc/test_400()
+    var/list/L = execute_request(STATUS400URL)
+    ASSERT(L["status_code"] == 400)
+
+/test/proc/nonexistent()
+    try
+        execute_request("http://nonexistent.nonexistent")
+        CRASH("Should have failed")
+    catch
+        return
