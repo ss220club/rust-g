@@ -34,7 +34,7 @@ pub enum Error {
     #[cfg(feature = "png")]
     #[error(transparent)]
     ImageEncoding(#[from] EncodingError),
-    #[cfg(feature = "http")]
+    #[cfg(feature = "serde_json")]
     #[error(transparent)]
     JsonSerialization(#[from] serde_json::Error),
     #[error(transparent)]
@@ -89,6 +89,9 @@ pub enum Error {
         expected: usize,
         actual: usize,
     },
+    #[cfg(feature = "log")]
+    #[error("Unknown timezone: {0}")]
+    InvalidTimezone(String),
     #[error("Panic during function execution: {0}")]
     Panic(String),
 }
